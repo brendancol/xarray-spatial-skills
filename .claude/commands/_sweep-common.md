@@ -178,6 +178,51 @@ Include the reproduction (code + observed output) in the issue body.
 - A finding that cannot be reproduced when the code path is runnable is a
   false positive. Do not file it.
 
+## Finishing and handoff
+
+A sweep subagent's job ends when the audit is recorded and any fix is in
+review. It does not end when CI has fully drained. The failure mode this
+section exists to prevent: an agent finishes its real work in the first
+hour, then spends a second hour re-polling queued runners and re-sending
+the same report.
+
+**Terminal condition.** A sweep subagent is done once all of these hold:
+
+- Every finding is recorded -- filed via /rockout (CRITICAL/HIGH/MEDIUM)
+  or written to the state CSV `notes` (LOW, and everything under
+  `--no-fix`).
+- The state CSV row is updated, `git add`ed, and committed on the
+  worktree branch.
+- For each PR opened: it reports `MERGEABLE`, its review trail is posted,
+  and no required check is failing.
+
+That last clause is *no required check is failing*, not *every check has
+reported*. Pending does not block handoff. Red does.
+
+**Required vs non-blocking checks.** Only checks that gate the merge are
+required. These never gate handoff in this repo:
+
+- `run (*, 3.14t)` -- free-threaded jobs are `continue-on-error` by design
+- `docs/readthedocs.org:*` and codecov -- both flap pending routinely
+- anything still queued waiting for runners
+
+`gh pr checks` serves stale status and duplicates names across workflows
+(two jobs report as `run (ubuntu-latest, 3.14)`), so key on job id when
+you need certainty and confirm a specific run with one foreground
+`gh run watch --exit-status <RUN_ID>`.
+
+**CI wait budget.** At most one bounded wait, in the FOREGROUND -- a
+backgrounded watch that outlives the turn strands the agent. Give it 20
+minutes. If required checks are still pending when that expires, hand
+back with the counts (N green, M pending, 0 failing) and stop. Runner
+queue depth is not something an agent fixes by waiting longer.
+
+**Report once.** Send exactly one final report. If you are about to
+restate a status you have already sent, stop instead -- a repeat report
+carrying no new information reads as progress to the parent and is not.
+`REVIEW_REQUIRED` is never yours to clear: name it as the user's step,
+never admin-bypass it, and finish.
+
 ## Agent contract
 
 Include this block verbatim in every subagent prompt (after the
@@ -205,6 +250,16 @@ Ground rules (from .claude/commands/_sweep-common.md):
 - Update the sweep's state CSV via the csv.DictReader/DictWriter pattern in
   _sweep-common.md (never hand-edit), then git add and commit it on your
   worktree branch.
+- You are done when findings are recorded, the state CSV is committed, and
+  any PR you opened is MERGEABLE with its review posted and no required
+  check FAILING. Pending checks do not block handoff; red ones do. This
+  scopes /rockout Step 12 for sweep-dispatched agents -- do not read its
+  "wait and re-poll" as unbounded.
+- Wait on CI at most once, in the foreground, for 20 minutes, then report
+  the check counts and stop. `run (*, 3.14t)`, readthedocs, and codecov
+  never gate handoff. `REVIEW_REQUIRED` is the user's to clear -- never
+  admin-bypass it.
+- Send one final report. Do not re-send a status you have already sent.
 ```
 
 ## General rules for the parent command
@@ -219,3 +274,7 @@ Ground rules (from .claude/commands/_sweep-common.md):
   `mode: "auto"` so they run concurrently.
 - For subpackage modules, the subagent reads ALL `.py` files in the
   subpackage directory, not just `__init__.py`.
+- Subagents report once (see Finishing and handoff). If one sends a repeat
+  report with no new information, treat it as finished: verify the PR state
+  yourself with a single `gh pr view`, summarize, and stop the agent with
+  TaskStop. Do not re-poll GitHub on each duplicate notification.
