@@ -37,6 +37,10 @@ Every CRITICAL/HIGH finding needs a runnable reproduction -- a short script or f
 
 Each sweep owns `sweep-{name}-state.csv`, one row per module, updated via csv.DictReader/DictWriter (never hand-edited), one physical line per record.
 
+## Finishing and handoff
+
+A sweep is done once every finding is recorded, the state CSV row is committed, and any PR opened is mergeable with its review posted and no required check failing. Pending does not block handoff; red does. `run (*, 3.14t)` (`continue-on-error` by design), readthedocs, and codecov never gate it, and neither does a job still queued for a runner. Wait on CI at most once, in the foreground, for 20 minutes, then report the counts (N green, M pending, 0 failing) and stop -- an agent cannot fix runner queue depth by waiting on it. `REVIEW_REQUIRED` is the user's to clear: name it and finish, never admin-bypass. Report once; do not re-send a status already sent.
+
 ## General rules
 
 - Only flag issues actually present; false positives are worse than missed issues.

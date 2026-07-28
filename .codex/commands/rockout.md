@@ -332,13 +332,30 @@ CI runs asynchronously after the push in Step 8 (and again after the
 follow-up pushes in Steps 10 and 11). This is the final gate: drive every
 required check to green before declaring the rockout done.
 
-1. Poll the PR's check status until every check has completed (success
-   or failure -- not pending):
+1. Check the PR's status and act on what is failing, not on what is
+   pending:
    ```bash
    gh pr checks <PR_NUMBER>
    ```
-   If checks are still running, wait and re-poll. Do not declare done
-   while any required check is pending.
+   **Required checks** are the ones that gate the merge. The following
+   are not required and never gate a handoff:
+   - `run (*, 3.14t)` -- free-threaded jobs are `continue-on-error` by
+     design
+   - `docs/readthedocs.org:*` and codecov -- both flap pending routinely
+   - anything still queued waiting for runners
+
+   `gh pr checks` serves stale status and duplicates names across
+   workflows (two jobs report as `run (ubuntu-latest, 3.14)`), so key on
+   job id when you need certainty and confirm a specific run with one
+   FOREGROUND `gh run watch --exit-status <RUN_ID>`. A backgrounded
+   watch that outlives the turn strands the run.
+
+   If a required check is red, go to step 2. If required checks are only
+   pending, wait once for up to 20 minutes and re-check. Runner queue
+   depth is not something you fix by waiting longer: when that budget
+   expires with nothing red, report the counts (N green, M pending, 0
+   failing) and hand off. Do not re-poll in a loop, and do not re-send a
+   status you have already reported.
 2. For each failing check:
    - Pull the failing job's logs:
      ```bash
@@ -363,19 +380,21 @@ required check to green before declaring the rockout done.
    work inside `$ROCKOUT_WT` on `issue-<NUMBER>`, commit with a message
    referencing the issue (e.g. `Fix dask path NaN handling for CI (#<NUMBER>)`),
    and push to the PR branch.
-4. After each push, repeat from step 1 until every required check is
-   green. Do not merge or hand off while any required check is red.
+4. After each push, repeat from step 1 -- under the same wait budget --
+   until no required check is red. Do not merge or hand off while any
+   required check is red.
 5. If a check is genuinely not relevant to the change and cannot be
    made green (e.g. an unrelated workflow that is broken on `main`),
    record the reason in the final summary and flag it to the user --
    do not silently ignore red checks.
-6. Once all required checks are green, run the Step 11 conflict re-check
+6. Once no required check is red, run the Step 11 conflict re-check
    one more time (`gh pr view <PR_NUMBER> --json mergeable,mergeStateStatus`)
    to confirm nothing landed on `main` while CI was running that would
    re-conflict the branch.
 
 The rockout run is only complete when:
-- Every required CI check on the PR is green (or explicitly justified).
+- No required CI check on the PR is failing -- green, or still pending
+  after the Step 12 wait budget expired, or explicitly justified.
 - The PR reports `mergeable` with no conflicts against `main`.
 - The Step 9 / Step 10 review trail is posted -- re-verify it now as part
   of declaring done, don't assume it from earlier steps:

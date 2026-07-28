@@ -77,7 +77,7 @@ Fetch latest main, merge into the feature branch, resolve any conflicts, re-run 
 
 ## Step 12 -- Fix CI Failures
 
-Poll PR checks until complete. For each failing check, pull logs, classify the failure, fix real defects, and push.
+Act on failing checks, not pending ones. For each failing check, pull logs, classify the failure, fix real defects, and push. Required checks are the ones that gate the merge: `run (*, 3.14t)` is `continue-on-error`, readthedocs and codecov flap pending, and queued jobs are just queued, so none of those gate a handoff. If required checks are only pending, wait once for up to 20 minutes, then report the counts and hand off -- runner queue depth is not something you fix by waiting longer. `gh pr checks` serves stale status and duplicates names across workflows (two jobs report as `run (ubuntu-latest, 3.14)`), so key on job id and confirm with one foreground `gh run watch --exit-status <RUN_ID>`.
 
 ## General rules
 
