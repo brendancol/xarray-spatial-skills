@@ -104,12 +104,13 @@ per module, header defined in the sweep file. Conventions:
   (empty when null). Use empty strings, not `null`, for missing values.
 - `notes` is CSV-quoted; newlines must be flattened so every module stays
   exactly one physical line.
-- The file is tracked in git and registered with `merge=union` in
-  `.gitattributes`, so two parallel sweeps touching different modules
-  auto-merge without conflict. A transient duplicate-row state can occur
-  after a merge if both branches modified the same module; the
-  read-update-write cycle below keys rows by `module` and last-write-wins,
-  so the next write cleans up.
+- The file is tracked in git and uses git's default 3-way text merge (no
+  `merge=union`; see issue #2754). Two parallel sweeps that touch the CSV
+  surface a normal merge conflict rather than silently unioning duplicate
+  rows. Resolve a conflict by keeping one row per `module` (latest
+  `last_inspected` wins), a single header, and one physical line per record
+  -- or just re-run the read-update-write cycle below, which rewrites the
+  whole canonical file.
 
 Read, update, and write via this pattern -- never hand-edit the file
 (substitute the sweep's `path`, `header`, and row fields):
@@ -130,8 +131,8 @@ if path.exists():
 rows["{module}"] = {...}  # all header keys; today's ISO date for last_inspected
 
 def _oneline(v):
-    # merge=union is line-based: a newline inside a quoted field splits
-    # the record on parallel-agent merges. Force one physical line per
+    # Git merges these CSVs line by line, so a newline inside a quoted
+    # field splits the record on a merge. Force one physical line per
     # record by collapsing embedded newlines to " | ".
     return "" if v is None else str(v).replace("\r\n", " | ").replace("\r", " | ").replace("\n", " | ")
 
